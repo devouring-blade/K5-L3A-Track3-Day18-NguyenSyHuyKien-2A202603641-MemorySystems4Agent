@@ -266,7 +266,10 @@ _TECH = re.compile(
 )
 _DRINK_WORDS = re.compile(r"\b(cà phê|trà|sữa|nước ép|sinh tố|bia|rượu|soda|matcha|coca|cacao|ca cao)\b", re.IGNORECASE)
 _FOOD_WORDS = re.compile(r"\b(mì|phở|bún|cơm|bánh|cháo|hủ tiếu|lẩu|gỏi|nem|chả)\b", re.IGNORECASE)
-_NOT_ITEM = re.compile(r"^(cách|câu|kiểu|style|việc|khi|nếu|không|là)\b|\b(trả lời|giải thích|trình bày|hơn là)\b", re.IGNORECASE)
+_NOT_ITEM = re.compile(
+    r"^(cách|câu|kiểu|style|việc|khi|nếu|không|là)\b|\b(trả lời|giải thích|trình bày|hơn là|này|đó|kia|ấy)\b",
+    re.IGNORECASE,
+)
 _ITEM_SPLIT = re.compile(r",\s*|\s+và\s+|\s+hoặc\s+", re.IGNORECASE)
 _ITEM_CUT = re.compile(r"\s+(?:vì|để|khi|hơn là|hơn|nên|nhưng)\b|[.;!?:]", re.IGNORECASE)
 
@@ -379,6 +382,8 @@ def _extract_profession(sentence: str) -> tuple[str | None, list[str]]:
 
 
 def _list_items(raw: str) -> list[str]:
+    if re.match(r"^\s*(?:hơn|nhất)\b", raw, re.IGNORECASE):
+        return []  # "mình thích hơn là ..." là so sánh, không phải đối tượng yêu thích
     raw = _ITEM_CUT.split(raw, maxsplit=1)[0]
     items = []
     for item in _ITEM_SPLIT.split(raw):
@@ -595,9 +600,30 @@ def answer_from_facts(facts: dict[str, str], message: str, scope: str = "hồ s�
 # ---------------------------------------------------------------------------
 
 
-def _gist(text: str, max_words: int = 10) -> str:
+_STOP_KEYWORDS = {"mình", "tôi", "bạn", "nếu", "khi", "đây", "điều", "tin", "giờ", "trong", "với", "còn", "thứ"}
+
+
+def _gist(text: str, max_words: int = 8, max_keywords: int = 8) -> str:
+    """Đầu câu + các từ khoá có chữ hoa/chữ số (tên riêng, mốc thời gian, con số) của phần còn lại."""
+
     words = normalize_text(text).split()
-    return " ".join(words[:max_words]) + (" …" if len(words) > max_words else "")
+    head = " ".join(words[:max_words])
+    if len(words) <= max_words:
+        return head
+    keywords: list[str] = []
+    for word in words[max_words:]:
+        clean = word.strip(".,;:!?\"'()")
+        if (
+            clean
+            and (any(ch.isdigit() for ch in clean) or any(ch.isupper() for ch in clean))
+            and clean.casefold() not in _STOP_KEYWORDS
+            and clean not in keywords
+            and clean not in head
+        ):
+            keywords.append(clean)
+        if len(keywords) >= max_keywords:
+            break
+    return head + " …" + (f" [{' '.join(keywords)}]" if keywords else "")
 
 
 def render_summary(facts: dict[str, str], notes: list[str]) -> str:
